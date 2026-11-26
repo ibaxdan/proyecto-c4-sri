@@ -1,0 +1,285 @@
+<div class="page">
+  <header class="hero">
+    <div class="hero-inner">
+      <span class="badge-top">Arquitectura C4 · SRI + ANT + Upstash Redis</span>
+      <h1>Sistema Web de Consultas SRI &amp; ANT</h1>
+      <p>
+        Validacion de contribuyente persona natural, consulta resiliente de puntos de licencia
+        (Cache-Aside) y verificacion de matricula vehicular.
+      </p>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- PASO 1: CORREO Y RUC -->
+    <section class="card">
+      <div class="card-header">
+        <span class="step-pill">Paso 1</span>
+        <h2>Validacion de Contribuyente (SRI) y Licencia (ANT)</h2>
+      </div>
+
+      <form [formGroup]="personaForm" (ngSubmit)="consultarPersona()" class="form-grid" novalidate>
+        <div class="field">
+          <label for="correo">Correo electronico</label>
+          <input
+            id="correo"
+            type="email"
+            formControlName="correo"
+            placeholder="ejemplo@correo.com"
+          />
+          @if (personaForm.controls.correo.touched && personaForm.controls.correo.invalid) {
+            <small class="field-error">Ingresa un correo electronico valido.</small>
+          }
+        </div>
+
+        <div class="field">
+          <label for="ruc">RUC de Persona Natural (13 digitos)</label>
+          <input
+            id="ruc"
+            type="text"
+            maxlength="13"
+            formControlName="ruc"
+            placeholder="Ej: 1710034065001"
+          />
+          @if (personaForm.controls.ruc.touched && personaForm.controls.ruc.invalid) {
+            <small class="field-error">El RUC debe tener exactamente 13 digitos numericos.</small>
+          }
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn-primary" [disabled]="cargandoContribuyente">
+            {{ cargandoContribuyente ? 'Consultando SRI...' : 'Validar Contribuyente y Puntos' }}
+          </button>
+          <button type="button" class="btn-secondary" (click)="limpiarTodo()">
+            Limpiar
+          </button>
+        </div>
+      </form>
+
+      @if (errorContribuyente) {
+        <div class="alert alert-error">{{ errorContribuyente }}</div>
+      }
+
+      @if (contribuyente) {
+        <div
+          class="alert"
+          [class.alert-success]="contribuyente.existeContribuyente && contribuyente.esPersonaNatural"
+          [class.alert-warning]="!contribuyente.existeContribuyente || !contribuyente.esPersonaNatural"
+        >
+          {{ contribuyente.mensaje }}
+        </div>
+
+        @if (contribuyente.existeContribuyente) {
+          <div class="results-grid">
+            <!-- Tarjeta SRI Contribuyente -->
+            <div class="subcard">
+              <h3>Datos del Contribuyente (SRI)</h3>
+              <dl class="kv-list">
+                <div>
+                  <dt>Razon Social</dt>
+                  <dd>{{ contribuyente.razonSocial || 'No disponible' }}</dd>
+                </div>
+                <div>
+                  <dt>RUC</dt>
+                  <dd>{{ contribuyente.numeroRuc }}</dd>
+                </div>
+                <div>
+                  <dt>Cedula</dt>
+                  <dd>{{ contribuyente.cedula }}</dd>
+                </div>
+                <div>
+                  <dt>Tipo Contribuyente</dt>
+                  <dd>{{ contribuyente.tipoContribuyente || 'No especificado' }}</dd>
+                </div>
+                <div>
+                  <dt>Estado</dt>
+                  <dd>{{ contribuyente.estadoContribuyente || 'No especificado' }}</dd>
+                </div>
+                <div>
+                  <dt>Actividad Principal</dt>
+                  <dd>{{ contribuyente.actividadEconomicaPrincipal || 'No especificada' }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Tarjeta ANT Puntos de Licencia -->
+            @if (contribuyente.esPersonaNatural) {
+              <div class="subcard">
+                <div class="subcard-head">
+                  <h3>Puntos de Licencia (ANT)</h3>
+                  @if (licenciaAnt) {
+                    <span
+                      class="origin-badge"
+                      [class.origin-live]="licenciaAnt.origen === 'ANT_EN_VIVO'"
+                      [class.origin-cache]="licenciaAnt.origen === 'CACHE_REDIS_FALLBACK'"
+                      [class.origin-down]="licenciaAnt.origen === 'NO_DISPONIBLE'"
+                    >
+                      {{
+                        licenciaAnt.origen === 'ANT_EN_VIVO'
+                          ? 'ANT en vivo'
+                          : licenciaAnt.origen === 'CACHE_REDIS_FALLBACK'
+                          ? 'Cache Redis (Fallback)'
+                          : 'No disponible'
+                      }}
+                    </span>
+                  }
+                </div>
+
+                @if (cargandoAnt) {
+                  <p class="muted">Consultando portal de la ANT (con respaldo en Upstash Redis)...</p>
+                } @else if (errorAnt) {
+                  <div class="alert alert-error">{{ errorAnt }}</div>
+                } @else if (licenciaAnt) {
+                  <div class="points-box">
+                    <div class="points-value">
+                      {{ licenciaAnt.puntos !== null ? licenciaAnt.puntos : '--' }}
+                      <span>/ 30 pts</span>
+                    </div>
+                    <p class="points-msg">{{ licenciaAnt.mensaje }}</p>
+                    @if (licenciaAnt.nombre) {
+                      <p class="muted"><strong>Conductor:</strong> {{ licenciaAnt.nombre }}</p>
+                    }
+                    <p class="muted"><strong>Consulta:</strong> {{ licenciaAnt.fechaConsulta }}</p>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+    </section>
+
+    <!-- PASO 2: PLACA DEL VEHICULO -->
+    <section class="card" [class.card-locked]="!vehiculoHabilitado">
+      <div class="card-header">
+        <span class="step-pill">Paso 2</span>
+        <h2>Consulta Vehicular y Matricula (SRI)</h2>
+      </div>
+
+      @if (!vehiculoHabilitado) {
+        <p class="muted">
+          Valida primero un RUC de <strong>Persona Natural</strong> en el Paso 1 para habilitar la
+          consulta de matricula vehicular.
+        </p>
+      } @else {
+        <form [formGroup]="vehiculoForm" (ngSubmit)="consultarVehiculo()" class="form-inline" novalidate>
+          <div class="field">
+            <label for="placa">Placa del vehiculo</label>
+            <input
+              id="placa"
+              type="text"
+              maxlength="8"
+              formControlName="placa"
+              placeholder="Ej: PCB3080"
+            />
+            @if (vehiculoForm.controls.placa.touched && vehiculoForm.controls.placa.invalid) {
+              <small class="field-error">Ingresa una placa valida (ej: PCB3080).</small>
+            }
+          </div>
+
+          <button type="submit" class="btn-primary" [disabled]="cargandoVehiculo">
+            {{ cargandoVehiculo ? 'Consultando vehiculo...' : 'Consultar Placa y Rubros' }}
+          </button>
+        </form>
+
+        @if (errorVehiculo) {
+          <div class="alert alert-error">{{ errorVehiculo }}</div>
+        }
+
+        @if (vehiculoResultado) {
+          <div
+            class="alert"
+            [class.alert-success]="vehiculoResultado.existePlaca"
+            [class.alert-warning]="!vehiculoResultado.existePlaca"
+          >
+            {{ vehiculoResultado.mensaje }}
+          </div>
+
+          @if (vehiculoResultado.vehiculo; as v) {
+            <div class="subcard">
+              <h3>Informacion del Vehiculo ({{ v.numeroPlaca || vehiculoResultado.placa }})</h3>
+              <dl class="kv-list kv-3col">
+                <div>
+                  <dt>Codigo Vehiculo</dt>
+                  <dd>{{ v.codigoVehiculo || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Marca</dt>
+                  <dd>{{ v.marca || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Modelo</dt>
+                  <dd>{{ v.modelo || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Anio Modelo</dt>
+                  <dd>{{ v.anioModelo || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Cilindraje</dt>
+                  <dd>{{ v.cilindraje || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Clase / Servicio</dt>
+                  <dd>{{ v.clase || '-' }} / {{ v.servicio || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Color</dt>
+                  <dd>{{ v.color || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Pais Fabricacion</dt>
+                  <dd>{{ v.paisFabricacion || '-' }}</dd>
+                </div>
+                <div>
+                  <dt>Ultimo Anio Pagado</dt>
+                  <dd>{{ v.ultimoAnioPagado || '-' }}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="subcard mt-16">
+              <div class="subcard-head">
+                <h3>Valores a Pagar por Concepto de Matricula</h3>
+                <div class="total-pill">
+                  Total: {{ vehiculoResultado.totalPagar | currency : 'USD' : 'symbol' : '1.2-2' }}
+                </div>
+              </div>
+
+              @if (vehiculoResultado.rubros.length > 0) {
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Codigo</th>
+                        <th>Descripcion del Rubro</th>
+                        <th>Componente</th>
+                        <th>Periodo</th>
+                        <th class="text-right">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (rubro of vehiculoResultado.rubros; track $index) {
+                        <tr>
+                          <td>{{ rubro.codigoRubro || '-' }}</td>
+                          <td>{{ rubro.descripcionRubro || '-' }}</td>
+                          <td>{{ rubro.tipoComponente || '-' }}</td>
+                          <td>{{ rubro.anioDesde || '-' }} - {{ rubro.anioHasta || '-' }}</td>
+                          <td class="text-right">
+                            {{ rubro.valorRubro | currency : 'USD' : 'symbol' : '1.2-2' }}
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="muted">No existen rubros pendientes de pago para este vehiculo.</p>
+              }
+            </div>
+          }
+        }
+      }
+    </section>
+  </main>
+</div>
