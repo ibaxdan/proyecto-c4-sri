@@ -2,6 +2,10 @@
 
 Proyecto full-stack para validacion de contribuyentes Persona Natural (SRI), consulta resiliente de puntos de licencia (ANT) con patron **Cache-Aside + Fallback** en **Upstash Redis**, y consulta de matriculacion vehicular (SRI).
 
+- **Repositorio GitHub:** https://github.com/ibaxdan/proyecto-c4-sri
+- **Diagrama C4 Nivel 1 (Contexto - IcePanel):** https://app.icepanel.io/landscapes/1XyAYca382RoP0Dp6sjj/versions/latest/diagrams/editor?diagram=y4YvXitTpw&model=kS54pg4Vqm
+- **Diagrama C4 Nivel 2 (Contenedores - IcePanel):** https://app.icepanel.io/landscapes/1XyAYca382RoP0Dp6sjj/versions/latest/diagrams/editor?diagram=3daf4gqMWK&model=S03gOpPepr
+
 ## Estructura del Proyecto
 
 - `backend/` — API REST en **Java 17 + Spring Boot 3.4.4** (puerto `8080`, CORS habilitado para `http://localhost:4200`)
@@ -24,4 +28,3 @@ cd frontend
 npm install
 npm start
 ```
-"# proyecto-c4-sri" 
